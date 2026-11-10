@@ -35,7 +35,12 @@ func main() {
 	registry.Register(tools.NewBashTool(workDir))
 	registry.Register(tools.NewEditFileTool(workDir))
 
-	// 3. 实例化核心引擎，任务简单，关闭 thinking
+	// 3. 现阶段强制关闭思考阶段。
+	// Phase 1 把工具列表设为 nil，模型看不到合法工具，却会先写成一份计划。
+	// 这份计划进入 Phase 2 的上下文后，模型会顺着它走，经常不再真正调用工具。
+	// DeepSeek 思考模式默认开启，这条没有 tool_calls 的 assistant 消息若不带回 reasoning_content，
+	// 下一轮带 tools 的请求会直接 400。
+	// 等学到 Middleware，再改成「思考时看得到工具，但拦截执行」。
 	eng := engine.NewAgentEngine(llmProvider, registry, workDir, false)
 
 	// 下发一个需要收集多源信息的任务
