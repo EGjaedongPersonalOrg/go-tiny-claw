@@ -12,7 +12,6 @@ import (
 	"github.com/EGjaedong/go-tiny-claw/internal/util"
 )
 
-// 3. 组装运行
 func main() {
 	// 确保能读取到 ENV
 	util.LoadDotEnv()
@@ -34,20 +33,15 @@ func main() {
 	registry.Register(tools.NewReadFileTool(workDir))
 	registry.Register(tools.NewWriteFileTool(workDir))
 	registry.Register(tools.NewBashTool(workDir))
-
 	registry.Register(tools.NewEditFileTool(workDir))
 
 	// 3. 实例化核心引擎，任务简单，关闭 thinking
 	eng := engine.NewAgentEngine(llmProvider, registry, workDir, false)
 
-	// 设定测试任务
+	// 下发一个需要收集多源信息的任务
 	prompt := `
-	我当前目录下有一个 server.go 文件。 
-	请帮我把里面 "TODO: 增加鉴权逻辑" 下面的那个 if 语句，整个替换为： 
-	if user == nil { 
-		fmt.Println("Forbidden!") 
-		return 
-	}
+	我当前目录下有 a.txt, b.txt, c.txt 三个文件。
+	为了节省时间，请你同时一次性读取这三个文件，并将它们的内容综合起来，告诉我它们分别记录了什么领域的信息。
 	`
 
 	// 发起任务指令

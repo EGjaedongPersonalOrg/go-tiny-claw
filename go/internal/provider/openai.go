@@ -133,10 +133,10 @@ func (provider *OpenAIProvider) Generate(
 
 	// 4. 将 API Response 反向翻译为内部 schema.Message
 	choice := response.Choices[0].Message
-	resultMessage := &schema.Message{
-		Role:    schema.RoleAssistant,
-		Content: choice.Content,
-	}
+		resultMessage := &schema.Message{
+			Role:    schema.RoleAssistant,
+			Content: choice.Content,
+		}
 
 	for _, toolCall := range choice.ToolCalls {
 		if toolCall.Type == "function" {
