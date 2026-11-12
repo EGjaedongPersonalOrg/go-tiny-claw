@@ -2,6 +2,11 @@ package com.egjaedong.tinyclaw.engine;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import com.egjaedong.tinyclaw.provider.LlmProvider;
 import com.egjaedong.tinyclaw.schema.Message;
@@ -88,22 +93,36 @@ public final class AgentEngine {
             }
 
             // 4. 执行行动 （Action） 与 获取观察结果 （Observation）
-            System.out.println(String.format("[Engine] 模型请求调用 %d 个工具...", actionResponse.getToolCalls().size()));
+            List<ToolCall> toolCalls = actionResponse.getToolCalls();
+            System.out.println(String.format("[Engine] 模型请求调用 %d 个工具...", toolCalls.size()));
 
-            for (ToolCall toolCall : actionResponse.getToolCalls()) {
-                System.out.println(String.format("-> 🛠️ 执行工具: %s, 参数: %s", toolCall.getName(), toolCall.getArguments()));
+            try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+                List<Callable<Message>> tasks = new ArrayList<>();
+                for (int i = 0; i < toolCalls.size(); i++) {
+                    int idx = i;
+                    var toolCall = toolCalls.get(i);
+                    tasks.add(() -> {
+                        System.out.println(String.format(" -> [Java-%d] 🛠️ 触发并行执行: %s", idx, toolCall.getName()));
 
-                ToolResult result = registry.execute(toolCall);
-                if (result.isError()) {
-                    System.out.println(String.format(" -> ❌ 工具执行报错: %s", result.getOutput()));
-                } else {
-                    System.out.println(String.format(" -> ✅ 工具执行成功（返回 %d 字节）", result.getOutput().length()));
+                        var result = registry.execute(toolCall);
+                        if (result.isError()) {
+                            System.out.println(String.format(" -> [Java-%d] ❌ 工具执行报错: %s", idx, result.getOutput()));
+                        } else{
+                            System.out.println(String.format(" -> [Java-%d] ✅ 工具执行成功（返回 %d 字节）", idx, result.getOutput().length()));
+                        }
+                        return new Message(Role.USER, result.getOutput(), null, toolCall.getId());
+                    });
                 }
 
-                // 将工具执行的观察结果（Observation）封装为 User Message 追加到上下文中
-                // 注意： ToolCallID 必须携带！这是维系大模型推理链条的关键
-                Message observationMsg = new Message(Role.USER, result.getOutput(), null, toolCall.getId());
-                contextHistory.add(observationMsg);
+                List<Future<Message>> futures = executor.invokeAll(tasks);
+                for (Future<Message> future: futures) {
+                    contextHistory.add(future.get());
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException("等待工具执行被中断", e);
+            } catch (ExecutionException e) {
+                throw new RuntimeException("工具执行失败", e);
             }
         } while (true);
 

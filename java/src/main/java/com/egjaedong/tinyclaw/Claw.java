@@ -31,13 +31,9 @@ public final class Claw {
         registry.register(new EditFileTool(workDir));
         AgentEngine agentEngine = new AgentEngine(llmProvider, registry, workDir, false);
         String prompt = """
-                我当前目录下有一个 server.go 文件。
-                请帮我把里面 "TODO: 增加鉴权逻辑" 下面的那个 if 语句，整个替换为：
-                if user == nil {
-                   fmt.Println("Forbidden!")
-                   return
-                }
-                              """;
+                               我当前目录下有 a.txt, b.txt, c.txt 三个文件。
+                为了节省时间，请你同时一次性读取这三个文件，并将它们的内容综合起来，告诉我它们分别记录了什么领域的信息。
+                                             """;
         agentEngine.run(prompt);
         System.out.println("任务完成！");
     }
