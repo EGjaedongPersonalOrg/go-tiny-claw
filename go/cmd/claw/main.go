@@ -18,7 +18,7 @@ func main() {
 	// 确保能读取到 ENV
 	util.LoadDotEnv()
 
-	if os.Getenv("DASHSCOPE_API_KEY") == "" {
+	if os.Getenv("DEEPSEEK_API_KEY") == "" {
 		log.Fatal("环境变量加载失败")
 	}
 

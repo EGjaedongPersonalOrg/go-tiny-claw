@@ -237,15 +237,21 @@ llmProvider := provider.NewDashscopeClaudeProvider("qwen3.8-max")
 ## 已知限制 / TODO
 
 - [ ] **路径穿越未防护**：`read_file` / `write_file` / `edit_file` 只做了 `filepath.Join`，
-      没有校验拼接结果仍落在 `WorkDir` 内，`../../etc/passwd` 这类路径目前能穿出去。
-- [ ] **环境变量校验不一致**：`main.go` 检查的是 `DASHSCOPE_API_KEY`，而 Provider 构造函数读取的是
-      `DEEPSEEK_API_KEY`，配置缺失时报错信息会指错方向。
+  ```
+  没有校验拼接结果仍落在 `WorkDir` 内，`../../etc/passwd` 这类路径目前能穿出去。
+  ```
+- [x] **环境变量校验不一致**：`main.go` 检查的是 `DASHSCOPE_API_KEY`，而 Provider 构造函数读取的是
+  ```
+  `DEEPSEEK_API_KEY`，配置缺失时报错信息会指错方向。
+  ```
 - [ ] **上下文无裁剪**：多轮 ReAct 后 `contextHistory` 无限增长，尚无 Token 预算与历史摘要。
 - [ ] **退出条件粗糙**：仅靠「没有 ToolCall」判断完成，缺少最大轮次限制（`MaxTurns`）与死循环检测。
 - [ ] **会话无状态**：每个飞书消息都是全新的 `contextHistory`，不支持多轮追问。
 - [ ] **思考与工具互斥**：等待 Middleware 方案落地。
-- [ ] **`helloworld.go` / `server.go`**：属练习用脚手架，`server.go` 的内容是一段 heredoc 文本而非合法 Go，
-      因此 `go build ./...` / `go vet ./...` 会失败，请使用 `go build ./cmd/claw` 构建。
+- [ ] `helloworld.go` **/** `server.go`：属练习用脚手架，`server.go` 的内容是一段 heredoc 文本而非合法 Go，
+  ```
+  因此 `go build ./...` / `go vet ./...` 会失败，请使用 `go build ./cmd/claw` 构建。
+  ```
 - [ ] 无单元测试。`edit_file` 的四级匹配算法是最值得先补测试的部分。
 
 ---
