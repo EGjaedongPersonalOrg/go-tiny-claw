@@ -15,34 +15,34 @@ import (
 )
 
 func main() {
-	// 确保能读取到 ENV
+	// Make sure ENV can be loaded
 	util.LoadDotEnv()
 
 	if os.Getenv("DEEPSEEK_API_KEY") == "" {
-		log.Fatal("环境变量加载失败")
+		log.Fatal("failed to load environment variables")
 	}
 
-	// 获取当前执行目录作为 WorkDir 物理边界
+	// Use the current working directory as the WorkDir physical boundary
 	workDir, _ := os.Getwd()
 
-	// 1.初始化真实的 Provider
-	// 可以切换不同的 Provider 试试，当然当前只有 openai 和 A畜 的两种
+	// 1. Initialize a real Provider
+	// Try swapping providers; currently only OpenAI-compatible and Anthropic are available
 	llmProvider := provider.NewDashscopeOpenAIProvider("deepseek-flash")
 	// llmProvider := provider.NewDashscopeClaudeProvider("qwen3.8-max")
 
-	// 2. 注册工具集
+	// 2. Register the tool set
 	registry := tools.NewRegistry()
 	registry.Register(tools.NewReadFileTool(workDir))
 	registry.Register(tools.NewWriteFileTool(workDir))
 	registry.Register(tools.NewBashTool(workDir))
 	registry.Register(tools.NewEditFileTool(workDir))
 
-	// 3. 现阶段强制关闭思考阶段。
-	// Phase 1 把工具列表设为 nil，模型看不到合法工具，却会先写成一份计划。
-	// 这份计划进入 Phase 2 的上下文后，模型会顺着它走，经常不再真正调用工具。
-	// DeepSeek 思考模式默认开启，这条没有 tool_calls 的 assistant 消息若不带回 reasoning_content，
-	// 下一轮带 tools 的请求会直接 400。
-	// 等学到 Middleware，再改成「思考时看得到工具，但拦截执行」。
+	// 3. Thinking phase is forced off for now.
+	// Phase 1 passes a nil tool list, so the model cannot see the legal tools, yet it still writes a plan first.
+	// Once that plan enters the Phase 2 context, the model follows it and often never actually calls tools.
+	// DeepSeek thinking mode is on by default. If this assistant message has no tool_calls and does not
+	// carry reasoning_content, the next request that includes tools returns 400 immediately.
+	// Once Middleware is in place, change this so the model can see tools while thinking, but execution is intercepted.
 	eng := engine.NewAgentEngine(llmProvider, registry, workDir, false)
 
 	bot := feishu.NewFeiishuBot(eng)
@@ -51,10 +51,10 @@ func main() {
 	http.HandleFunc("/webhook/event", handler)
 
 	port := ":48080"
-	log.Printf("🚀 go-tiny-claw 飞书服务端已启动，正在监听 %s 端口\n", port)
+	log.Printf("🚀 go-tiny-claw Feishu server started, listening on port %s\n", port)
 	err := http.ListenAndServe(port, nil)
 
 	if err != nil {
-		log.Fatalf("服务器启动失败: %v", err)
+		log.Fatalf("server failed to start: %v", err)
 	}
 }

@@ -1,1 +1,1 @@
-这是文件C，里面写着今天的日期是周五。
+This is file C. It says today's date is Friday.

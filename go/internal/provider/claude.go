@@ -22,10 +22,10 @@ func NewDashscopeClaudeProvider(model string) *ClaudeProvider {
 
 	apiKey := os.Getenv("DEEPSEEK_API_KEY")
 	if apiKey == "" {
-		panic("请设置 DEEPSEEK_API_KEY 环境变量")
+		panic("please set the DEEPSEEK_API_KEY environment variable")
 	}
 
-	// 核心：将官方 SDK 的地址替换为目标的兼容HOST
+	// Core: replace the official SDK base URL with the target compatible host
 	apiHost := os.Getenv("DEEPSEEK_API_HOST")
 	return &ClaudeProvider{
 		client: anthropic.NewClient(option.WithAPIKey(apiKey), option.WithBaseURL(apiHost)),
@@ -37,7 +37,7 @@ func (provider *ClaudeProvider) Generate(ctx context.Context, messages []schema.
 	var anthropicMessages []anthropic.MessageParam
 	var systemPrompt string
 
-	// 1. 消息翻译
+	// 1. Translate messages
 	for _, msg := range messages {
 		switch msg.Role {
 		case schema.RoleSystem:
@@ -58,7 +58,7 @@ func (provider *ClaudeProvider) Generate(ctx context.Context, messages []schema.
 				blocks = append(blocks, anthropic.NewTextBlock(msg.Content))
 			}
 
-			// 将历史工具调用传回 Claude 特有的 ToolUseBlockParam
+			// Send historical tool calls back as Claude's ToolUseBlockParam
 			for _, toolCall := range msg.ToolCalls {
 				var inputMap map[string]any
 				_ = json.Unmarshal(toolCall.Arguments, &inputMap)
@@ -76,10 +76,10 @@ func (provider *ClaudeProvider) Generate(ctx context.Context, messages []schema.
 		}
 	}
 
-	// 2. 工具 Schema 翻译
+	// 2. Translate tool schemas
 	var anthropicTools []anthropic.ToolUnionParam
 	for _, toolDef := range availableTools {
-		// ToolInputSchemaParam 是结构体，需要通过 Properties 字段精准填充
+		// ToolInputSchemaParam is a struct; fill it precisely via the Properties field
 		var properties map[string]any
 		var required []string
 
@@ -103,7 +103,7 @@ func (provider *ClaudeProvider) Generate(ctx context.Context, messages []schema.
 		anthropicTools = append(anthropicTools, anthropic.ToolUnionParam{OfTool: &toolParam})
 	}
 
-	// 3. 构建请求并发送
+	// 3. Build the request and send it
 	params := anthropic.MessageNewParams{
 		Model:     anthropic.Model(provider.model),
 		MaxTokens: 4096,
@@ -122,10 +122,10 @@ func (provider *ClaudeProvider) Generate(ctx context.Context, messages []schema.
 
 	responses, err := provider.client.Messages.New(ctx, params)
 	if err != nil {
-		return nil, fmt.Errorf("Claude provider API 请求失败: %w", err)
+		return nil, fmt.Errorf("Claude provider API request failed: %w", err)
 	}
 
-	// 反向解析
+	// Parse the response back
 	resultMessage := &schema.Message{
 		Role: schema.RoleAssistant,
 	}

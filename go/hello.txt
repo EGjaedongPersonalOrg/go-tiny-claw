@@ -1,1 +1,1 @@
-echo "Hello, go-tiny-claw 引擎！我是来自物理文件系统的一段神秘文本。大模型今天终于看到了我！" > hello.txt
+echo "Hello, go-tiny-claw engine! I am a mysterious piece of text from the physical filesystem. The model finally sees me today!" > hello.txt

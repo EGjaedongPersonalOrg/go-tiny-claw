@@ -1,79 +1,79 @@
 # go-tiny-claw
 
-一个用 Go 从零手写的**微型 Coding Agent 引擎**（约 1300 行）。
+A **tiny coding-agent engine** written from scratch in Go (about 1300 lines).
 
-它不是框架封装，而是把「大模型 + 工具 + 工作区 + 循环」这件事拆到最小可运行单元：
-一个 ReAct 主循环、一个工具注册表、一层 Provider 适配、一个飞书接入层。
-用来学习 Agent 到底是怎么跑起来的，以及 harness（护栏）该往哪里加。
+This is not a framework wrapper. It breaks "model + tools + workspace + loop" down to the smallest runnable unit:
+one ReAct main loop, one tool registry, one provider adapter layer, and one Feishu ingress.
+It is for learning how an Agent actually runs, and where the harness (guardrails) should go.
 
 ```
-用户消息 →  [ 飞书 Webhook ] → AgentEngine.Run()
+user message →  [ Feishu Webhook ] → AgentEngine.Run()
                                     │
                             ┌───────┴────────┐
                             │   ReAct Loop   │
                             │                │
-                    Phase 1 │ 思考(无工具)    │
-                    Phase 2 │ 行动(有工具)    │
-                            │   ↓ 并行执行    │
+                    Phase 1 │ think (no tools) │
+                    Phase 2 │ act (with tools) │
+                            │   ↓ run in parallel │
                             │ ToolCall × N   │
                             └───────┬────────┘
                                     │
-                             Reporter → 飞书回消息
+                             Reporter → reply on Feishu
 ```
 
 ---
 
-## 特性
+## Features
 
-| 能力 | 说明 |
+| Capability | Description |
 | --- | --- |
-| **ReAct 主循环** | Reason → Action → Observation 的标准闭环，直到模型不再请求工具才退出 |
-| **两阶段慢思考** | Phase 1 传入 `nil` 工具集，逼迫模型先输出纯文本计划；Phase 2 恢复工具，让模型顺着自己的计划动手 |
-| **并行工具调用** | 同一次回复里的多个 ToolCall 各自 fork 一个 goroutine 执行，`WaitGroup` 汇合后按原顺序装填 Observation |
-| **多 Provider** | 同一份内部 `schema.Message`，可翻译成 OpenAI 兼容协议或 Anthropic 兼容协议；OpenAI、DeepSeek、DashScope、MiniMax 都能接 |
-| **工作区物理边界** | 所有文件类工具都注入 `WorkDir`，只允许在指定目录下读写 |
-| **四道 harness 护栏** | 时间预算（30s 超时）、输出截断（8000 字节）、错误原样回传（自愈）、路径约束 |
-| **Reporter 解耦** | 引擎不关心输出到哪，实现 `Reporter` 接口即可对接飞书 / 终端 / WebSocket |
+| **ReAct main loop** | The standard Reason → Action → Observation loop, which exits only when the model stops requesting tools |
+| **Two-phase slow thinking** | Phase 1 passes a `nil` tool set and forces a plain-text plan; Phase 2 restores tools so the model acts along its own plan |
+| **Parallel tool calls** | Each ToolCall in one reply forks its own goroutine; a `WaitGroup` joins them and observations are filled in the original order |
+| **Multiple providers** | The same internal `schema.Message` can be translated to an OpenAI-compatible or Anthropic-compatible protocol; OpenAI, DeepSeek, DashScope, and MiniMax all work |
+| **Workspace physical boundary** | Every file tool is injected with `WorkDir` and may only read and write under that directory |
+| **Four harness guardrails** | Time budget (30s timeout), output truncation (8000 bytes), errors returned as-is (self-healing), and path constraints |
+| **Decoupled Reporter** | The engine does not care where output goes. Implement the `Reporter` interface to plug in Feishu / a terminal / WebSocket |
 
-### 内置工具
+### Built-in tools
 
-| 工具 | 作用 | 关键防护 |
+| Tool | Purpose | Key guard |
 | --- | --- | --- |
-| `read_file` | 读取工作区内文件 | 超长内容截断到 8000 字节，防止 Context 爆炸 |
-| `write_file` | 创建或覆盖写入文件 | 自动 `MkdirAll` 父目录，限制在 WorkDir 内 |
-| `edit_file` | 局部字符串替换 | **四级容错匹配**：精确 → 换行归一化 → TrimSpace → 逐行缩进无关匹配 |
-| `bash` | 执行 shell 命令 | 30s 超时强杀、`bash -c` 支持管道/`&&`、非零退出码不中断程序而是回传给模型 |
+| `read_file` | Read a file inside the workspace | Truncate oversized content to 8000 bytes so the context does not explode |
+| `write_file` | Create or overwrite a file | `MkdirAll` for parent directories, confined to WorkDir |
+| `edit_file` | Partial string replacement | **Four-level tolerant matching**: exact → newline normalization → TrimSpace → line-by-line indentation-insensitive match |
+| `bash` | Run a shell command | 30s hard kill, `bash -c` supports pipes/`&&`, non-zero exit codes are returned to the model instead of aborting the program |
 
-> `edit_file` 的四级降级是为了对抗大模型「复制代码时漏了缩进」的幻觉：
-> 精确定位不到时逐行去掉首尾空白再做滑动窗口匹配，只有匹配到**唯一**一处才执行替换，多处匹配则报错要求模型补充上下文。
+> The four-level fallback in `edit_file` fights the model's habit of dropping indentation when it copies code:
+> if an exact match fails, leading and trailing whitespace is stripped line by line and a sliding window is used. Replacement runs only when there is a **unique** match. Multiple matches return an error asking the model for more context.
 
 ---
 
-## 快速开始
+## Quick start
 
-### 1. 环境要求
+### 1. Requirements
 
-- Go **1.26+**（`go.mod` 中声明 `go 1.26.0`）
-- 一个 OpenAI 兼容协议的 API Key（默认走 DeepSeek）
-- 接入飞书时需要飞书开放平台的自建应用
+- Go **1.26+** (`go 1.26.0` is declared in `go.mod`)
+- An API key for an OpenAI-compatible protocol (DeepSeek by default)
+- A custom app on the Feishu open platform when connecting Feishu
 
-### 2. 配置环境变量
+### 2. Environment variables
 
-在**项目根目录**（即包含 `.env` 的目录）创建 `.env`，`util.LoadDotEnv()` 会依次尝试 `.env` 与 `go/.env`，
-且**不会覆盖**已经存在的环境变量（方便在 CI / 容器里用真实环境变量接管）。
+Create a `.env` in the **project root** (the directory that contains `.env`). `util.LoadDotEnv()` tries `.env` and then `go/.env`,
+and **does not overwrite** environment variables that already exist (so CI / containers can take over with real environment variables).
 
 ```dotenv
-# 必填：默认 Provider 读取的 Key 与 Host
+# Required: key and host read by the default provider
 DEEPSEEK_API_KEY=sk-xxxxxxxxxxxxxxxx
 DEEPSEEK_API_HOST=https://api.deepseek.com/v1
 
-# 飞书接入必填
+# Required for Feishu
 FEISHU_APP_ID=cli_xxxxxxxxxxxx
 FEISHU_APP_SECRET=xxxxxxxxxxxxxxxxxxxx
 FEISHU_ENCRYPT_KEY=
 FEISHU_VERIFY_TOKEN=xxxxxxxxxxxxxxxx
 
-# 其他可选 Provider（按需填写）
+# Other optional providers (fill in as needed)
 OPENAI_API_KEY=
 OPENAI_API_HOST=
 OPENAI_MODEL=
@@ -82,100 +82,100 @@ DASHSCOPE_OPENAI_HOST=
 DASHSCOPE_ANTHROPIC_HOST=
 ```
 
-> ⚠️ `.env` 已在仓库中，**请勿把真实 Key 提交到版本库**，建议加入 `.gitignore`。
+> ⚠️ `.env` is in the repo. **Do not commit real keys.** Add it to `.gitignore`.
 
-### 3. 启动
+### 3. Run
 
 ```bash
 go build -o claw ./cmd/claw
 ./claw
 ```
 
-启动成功后监听 `:48080`：
+On success it listens on `:48080`:
 
 ```
-🚀 go-tiny-claw 飞书服务端已启动，正在监听 :48080 端口
+🚀 go-tiny-claw Feishu server started, listening on port :48080
 ```
 
-### 4. 配置飞书事件订阅
+### 4. Configure Feishu event subscriptions
 
-在飞书开放平台 → 事件订阅中，将请求地址填为：
-
-```
-http://<你的公网地址>/webhook/event
-```
-
-订阅**接收消息 v2.0**（`im.message.receive_v1`）事件，并开通发送消息权限。
-之后在群里 @机器人 说出需求即可，机器人会实时回报：
+In the Feishu open platform → Event subscriptions, set the request URL to:
 
 ```
-🤔 模型正在慢思考 (Thinking)...
-🛠️ 正在执行工具：read_file
-参数：{"path":"cmd/claw/main.go"}
-✅ 执行成功 (read_file)
-<最终回答>
+http://<your-public-address>/webhook/event
+```
+
+Subscribe to **Receive message v2.0** (`im.message.receive_v1`) and enable the permission to send messages.
+Then @ the bot in a group and state the request. The bot reports progress live:
+
+```
+🤔 Model is thinking slowly (Thinking)...
+🛠️ Running tool: read_file
+Args: {"path":"cmd/claw/main.go"}
+✅ Succeeded (read_file)
+<final answer>
 ```
 
 ---
 
-## 项目结构
+## Project layout
 
 ```
 .
-├── cmd/claw/main.go            # 入口：装配 Provider → 工具集 → 引擎 → 飞书 Bot
+├── cmd/claw/main.go            # entry: wire Provider → tools → engine → Feishu bot
 ├── internal/
 │   ├── engine/
-│   │   ├── loop.go             # AgentEngine：ReAct 主循环 + 并行工具执行
-│   │   └── reporter.go         # Reporter 接口：引擎向外观测点
+│   │   ├── loop.go             # AgentEngine: ReAct main loop + parallel tool execution
+│   │   └── reporter.go         # Reporter interface: the engine's outward observation point
 │   ├── provider/
-│   │   ├── interface.go        # LLMProvider 统一契约
-│   │   ├── openai.go           # OpenAI 兼容协议适配（DeepSeek / DashScope）
-│   │   └── claude.go           # Anthropic 兼容协议适配
+│   │   ├── interface.go        # LLMProvider unified contract
+│   │   ├── openai.go           # OpenAI-compatible adapter (DeepSeek / DashScope)
+│   │   └── claude.go           # Anthropic-compatible adapter
 │   ├── tools/
-│   │   ├── registry.go         # BaseTool 接口 + 按名 O(1) 路由的注册表
+│   │   ├── registry.go         # BaseTool interface + O(1) registry keyed by name
 │   │   ├── read_file.go
 │   │   ├── write_file.go
-│   │   ├── edit_file.go        # 含四级模糊替换算法
+│   │   ├── edit_file.go        # includes the four-level fuzzy replace algorithm
 │   │   └── bash.go
 │   ├── schema/message.go       # Message / ToolCall / ToolResult / ToolDefinition
-│   ├── feishu/bot.go           # 飞书事件调度 + FeishuReporter 实现
-│   └── util/env.go             # .env 加载
-├── helloworld.go               # 练习用脚手架（不属于引擎）
-├── server.go                   # 练习用脚手架（不属于引擎）
-└── a.txt / b.txt / c.txt / hello.txt  # Agent 练手用的测试文件
+│   ├── feishu/bot.go           # Feishu event dispatch + FeishuReporter
+│   └── util/env.go             # .env loading
+├── helloworld.go               # practice scaffold (not part of the engine)
+├── server.go                   # practice scaffold (not part of the engine)
+└── a.txt / b.txt / c.txt / hello.txt  # sample files for the Agent to practice on
 ```
 
 ---
 
-## 核心设计说明
+## Core design
 
-### 一次 `Run()` 里发生了什么
+### What happens inside one `Run()`
 
-1. **装配上下文**：`system` 提示词 + `user` 输入（真实场景这里应由动态 Prompt 组装器加载 `AGENTS.md`）。
-2. **Phase 1｜思考**：`Generate(ctx, history, nil)` —— 工具列表为 `nil`，模型看不到任何 JSON Schema，只能输出纯文本计划。
-3. **Phase 2｜行动**：`Generate(ctx, history, availableTools)` —— 恢复工具，模型带着上一步的计划发起精准 ToolCall。
-4. **退出判断**：`len(ToolCalls) == 0` 即认为任务完成，跳出循环。
-5. **并行执行**：每个 ToolCall 一个 goroutine，结果写入预分配切片的对应下标（**无需加锁**），`WaitGroup` 汇合。
-6. **装填 Observation**：按原始顺序把结果作为 `role=user` + `tool_call_id` 的消息追加回上下文，回到第 2 步。
+1. **Assemble context**: a `system` prompt plus the `user` input (in a real setup a dynamic prompt assembler should load `AGENTS.md` here).
+2. **Phase 1 | Think**: `Generate(ctx, history, nil)` — the tool list is `nil`, the model sees no JSON Schema, and can only emit a plain-text plan.
+3. **Phase 2 | Act**: `Generate(ctx, history, availableTools)` — tools are restored and the model issues precise ToolCalls carrying the previous plan.
+4. **Exit check**: `len(ToolCalls) == 0` means the task is done, so the loop breaks.
+5. **Parallel execution**: one goroutine per ToolCall. Results are written to the matching index of a preallocated slice (**no lock**), then a `WaitGroup` joins them.
+6. **Fill observations**: append results back to the context in the original order as `role=user` messages with `tool_call_id`, then return to step 2.
 
-**为什么思考阶段要剥夺工具？**
-DeepSeek 的思考模式默认开启，若一条不带 `reasoning_content` 的 assistant 消息进入下一轮带 tools 的请求，会直接 400。
-先用纯文本固化成计划、再恢复工具执行，是当前最省事的绕法。
-更正规的做法是引入 Middleware：思考时模型**看得到**工具，但执行被拦截。
+**Why strip tools during the thinking phase?**
+DeepSeek thinking mode is on by default. If an assistant message without `reasoning_content` enters the next request that includes tools, the API returns 400 immediately.
+Freezing a plain-text plan first, then restoring tools to execute it, is the cheapest workaround for now.
+The proper approach is Middleware: the model **can see** tools while thinking, but execution is intercepted.
 
-### Provider 层
+### Provider layer
 
-`LLMProvider` 只有一个方法：
+`LLMProvider` has a single method:
 
 ```go
 Generate(ctx context.Context, messages []schema.Message, availableTools []schema.ToolDefinition) (*schema.Message, error)
 ```
 
-所有差异都被嚼碎在各自的 `Generate` 里：内部 `schema` 是唯一事实来源，
-OpenAI 侧翻译成 `ChatCompletionMessageParamUnion`，Anthropic 侧翻译成 `MessageParam` 与 `ToolUseBlockParam`。
-新增一家厂商，只需要再写一个实现 `Generate` 的文件。
+Every difference is chewed up inside each `Generate`: the internal `schema` is the only source of truth.
+The OpenAI side translates into `ChatCompletionMessageParamUnion`; the Anthropic side translates into `MessageParam` and `ToolUseBlockParam`.
+Adding a vendor means writing one more file that implements `Generate`.
 
-### Reporter 层
+### Reporter layer
 
 ```go
 type Reporter interface {
@@ -186,14 +186,14 @@ type Reporter interface {
 }
 ```
 
-引擎只管「喊」，不关心「喊给谁听」。`internal/feishu/bot.go` 里的 `FeishuReporter` 是其中一种实现；
-想做 CLI 版，写个打印到终端的结构体就够了。
+The engine only "shouts"; it does not care who is listening. `FeishuReporter` in `internal/feishu/bot.go` is one implementation.
+A CLI version is just a struct that prints to the terminal.
 
 ---
 
-## 扩展指南
+## Extension guide
 
-### 加一个工具
+### Add a tool
 
 ```go
 type MyTool struct{ workDir string }
@@ -203,11 +203,11 @@ func (t *MyTool) Name() string { return "my_tool" }
 func (t *MyTool) Definition() schema.ToolDefinition {
     return schema.ToolDefinition{
         Name:        t.Name(),
-        Description: "告诉模型这个工具是干什么的，写清楚收益与限制",
+        Description: "Tell the model what this tool does, including benefits and limits",
         InputSchema: map[string]interface{}{
             "type": "object",
             "properties": map[string]interface{}{
-                "arg": map[string]interface{}{"type": "string", "description": "参数说明"},
+                "arg": map[string]interface{}{"type": "string", "description": "argument description"},
             },
             "required": []string{"arg"},
         },
@@ -215,54 +215,48 @@ func (t *MyTool) Definition() schema.ToolDefinition {
 }
 
 func (t *MyTool) Execute(ctx context.Context, args json.RawMessage) (string, error) {
-    // 注意：返回 error 会被 Registry 捕获并回传给模型，触发自愈
-    return "结果", nil
+    // Note: a returned error is captured by the Registry and sent back to the model, which triggers self-healing
+    return "result", nil
 }
 ```
 
-然后在 `cmd/claw/main.go` 里 `registry.Register(tools.NewMyTool(workDir))`。
+Then call `registry.Register(tools.NewMyTool(workDir))` in `cmd/claw/main.go`.
 
-### 换 Provider
+### Swap the provider
 
 ```go
-// OpenAI 兼容协议（默认）
+// OpenAI-compatible protocol (default)
 llmProvider := provider.NewDashscopeOpenAIProvider("deepseek-flash")
 
-// Anthropic 兼容协议
+// Anthropic-compatible protocol
 llmProvider := provider.NewDashscopeClaudeProvider("qwen3.8-max")
 ```
 
 ---
 
-## 已知限制 / TODO
+## Known limits / TODO
 
-- [ ] **路径穿越未防护**：`read_file` / `write_file` / `edit_file` 只做了 `filepath.Join`，
-  ```
-  没有校验拼接结果仍落在 `WorkDir` 内，`../../etc/passwd` 这类路径目前能穿出去。
-  ```
-- [x] **环境变量校验不一致**：`main.go` 检查的是 `DASHSCOPE_API_KEY`，而 Provider 构造函数读取的是
-  ```
-  `DEEPSEEK_API_KEY`，配置缺失时报错信息会指错方向。
-  ```
-- [ ] **上下文无裁剪**：多轮 ReAct 后 `contextHistory` 无限增长，尚无 Token 预算与历史摘要。
-- [ ] **退出条件粗糙**：仅靠「没有 ToolCall」判断完成，缺少最大轮次限制（`MaxTurns`）与死循环检测。
-- [ ] **会话无状态**：每个飞书消息都是全新的 `contextHistory`，不支持多轮追问。
-- [ ] **思考与工具互斥**：等待 Middleware 方案落地。
-- [ ] `helloworld.go` **/** `server.go`：属练习用脚手架，`server.go` 的内容是一段 heredoc 文本而非合法 Go，
-  ```
-  因此 `go build ./...` / `go vet ./...` 会失败，请使用 `go build ./cmd/claw` 构建。
-  ```
-- [ ] 无单元测试。`edit_file` 的四级匹配算法是最值得先补测试的部分。
+- [ ] **No path-traversal guard**: `read_file` / `write_file` / `edit_file` only call `filepath.Join`.
+  They never check that the joined result still lands inside `WorkDir`, so paths like `../../etc/passwd` can escape today.
+- [x] **Inconsistent environment-variable checks**: `main.go` used to check `DASHSCOPE_API_KEY`, while the provider constructors read
+  `DEEPSEEK_API_KEY`, so a missing config pointed the error at the wrong variable.
+- [ ] **No context trimming**: after many ReAct turns `contextHistory` grows without a token budget or history summary.
+- [ ] **Rough exit condition**: completion is "no ToolCall", with no max-turn limit (`MaxTurns`) and no infinite-loop detection.
+- [ ] **Stateless sessions**: every Feishu message starts a fresh `contextHistory`. Follow-up turns are not supported.
+- [ ] **Thinking and tools are mutually exclusive**: waiting on a Middleware design.
+- [ ] `helloworld.go` / `server.go` are practice scaffolds. `server.go` is a heredoc of text rather than valid Go,
+  so `go build ./...` / `go vet ./...` fail. Build with `go build ./cmd/claw`.
+- [ ] No unit tests. The four-level matching algorithm in `edit_file` is the best place to start.
 
 ---
 
-## 参考
+## References
 
 - [ReAct: Synergizing Reasoning and Acting in Language Models](https://arxiv.org/abs/2210.03629)
 - [anthropic-sdk-go](https://github.com/anthropics/anthropic-sdk-go)
 - [openai-go](https://github.com/openai/openai-go)
-- [oapi-sdk-go（飞书）](https://github.com/larksuite/oapi-sdk-go)
+- [oapi-sdk-go (Feishu)](https://github.com/larksuite/oapi-sdk-go)
 
 ## License
 
-学习项目，未指定 License，默认保留所有权利。
+Learning project. No license specified; all rights reserved by default.

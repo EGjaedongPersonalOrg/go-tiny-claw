@@ -11,7 +11,7 @@ import (
 )
 
 type WriteFileTool struct {
-	workDir string // 工作区
+	workDir string // workspace
 }
 
 func NewWriteFileTool(workDir string) *WriteFileTool {
@@ -25,17 +25,17 @@ func (tool *WriteFileTool) Name() string {
 func (tool *WriteFileTool) Definition() schema.ToolDefinition {
 	return schema.ToolDefinition{
 		Name:        tool.Name(),
-		Description: "创建或覆盖写入一个文件。如果目录不存在会自动创建。请提供相对于工作区的相对路径。",
+		Description: "Create or overwrite a file. Missing directories are created automatically. Provide a path relative to the workspace.",
 		InputSchema: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
 				"path": map[string]interface{}{
 					"type":        "string",
-					"description": "要写入的文件路径，如 src/main.go",
+					"description": "Path of the file to write, e.g. src/main.go",
 				},
 				"content": map[string]interface{}{
 					"type":        "string",
-					"description": "要写入的完整文件内容",
+					"description": "Full file contents to write",
 				},
 			},
 			"required": []string{"path", "content"},
@@ -51,26 +51,26 @@ type writeFileArgs struct {
 func (tool *WriteFileTool) Execute(ctx context.Context, args json.RawMessage) (string, error) {
 	var input writeFileArgs
 	if err := json.Unmarshal(args, &input); err != nil {
-		return "", fmt.Errorf("参数解析失败：%w", err)
+		return "", fmt.Errorf("failed to parse arguments: %w", err)
 	}
 
-	// 【安全防线】：限制在 WorkDir 下执行，防止大模型修改系统级文件
+	// Safety boundary: stay under WorkDir so the model cannot modify system files
 	fullPath := filepath.Join(tool.workDir, input.Path)
 
-	// 自动创建缺失的父级目录
+	// Create missing parent directories
 	if err := os.MkdirAll(filepath.Dir(fullPath), 0755); err != nil {
-		return "", fmt.Errorf("创建父级目录失败: %w", err)
+		return "", fmt.Errorf("failed to create parent directories: %w", err)
 	}
 
-	// 写入文件内容，权限设置为 0644
+	// Write the file contents with mode 0644
 	err := os.WriteFile(fullPath, []byte(input.Content), 0644)
 	if err != nil {
-		return "", fmt.Errorf("写入文件失败：%w", err)
+		return "", fmt.Errorf("failed to write file: %w", err)
 	}
 
-	return fmt.Sprintf("成功将内容写入到文件: %s", input.Path), nil
+	return fmt.Sprintf("successfully wrote contents to file: %s", input.Path), nil
 }
 
-// Unix 权限是三位八进制：所有者 / 所属组 / 其他人。
-// 每位由 r=4、w=2、x=1 相加。目录要有 x 才能进入，所以 MkdirAll 用 0755 (rwxr-xr-x)；
-// 普通文件一般不需要执行，WriteFile 用 0644 (rw-r--r--)。前面的 0 表示八进制字面量。
+// Unix permissions are three octal digits: owner / group / others.
+// Each digit is r=4 + w=2 + x=1. A directory needs x to be entered, so MkdirAll uses 0755 (rwxr-xr-x);
+// ordinary files usually should not be executable, so WriteFile uses 0644 (rw-r--r--). The leading 0 marks an octal literal.

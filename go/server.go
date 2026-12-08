@@ -4,10 +4,10 @@ package main
 import "fmt"
 
 func main() {
-    // 启动服务器
+    // Start the server
     fmt.Println("Server is starting on port 8080...")
 
-    // TODO: 增加鉴权逻辑
+    // TODO: add authentication
     if user == nil {
         fmt.Println("Forbidden!")
         return

@@ -5,8 +5,8 @@ import (
 	"github.com/EGjaedong/go-tiny-claw/internal/schema"
 )
 
-// LLMProvider 定义了与大模型通信的统一契约
+// LLMProvider is the unified contract for talking to a large language model
 type LLMProvider interface {
-	// Generate 接受当前的上下文历史、可用工具列表，并发起一次大模型推理
+	// Generate takes the current context history and the available tool list, then runs one model inference
 	Generate(ctx context.Context, messages []schema.Message, availableTools []schema.ToolDefinition) (*schema.Message, error)
 }

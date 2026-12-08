@@ -11,12 +11,12 @@ import (
 	"github.com/EGjaedong/go-tiny-claw/internal/tools"
 )
 
-// AgentEngine 是微型 OS 的核心驱动
+// AgentEngine is the core driver of this tiny OS
 type AgentEngine struct {
 	provider provider.LLMProvider
 	registry tools.Registry
 
-	// WorkDir （工作区）： 借鉴 OpenClaw 的理念，Agent 必须有一个明确的物理边界
+	// WorkDir (workspace): following the OpenClaw idea, an Agent must have a clear physical boundary
 	WorkDir        string
 	EnableThinking bool
 }
@@ -30,12 +30,12 @@ func NewAgentEngine(provider provider.LLMProvider, registry tools.Registry, work
 	}
 }
 
-// Run 启动 Agent 的生命周期
+// Run starts the Agent lifecycle
 func (agent *AgentEngine) Run(ctx context.Context, userPrompt string, repoter Reporter) error {
-	log.Printf("[Engine] 引擎启动，锁定工作区: %s\n", agent.WorkDir)
+	log.Printf("[Engine] engine started, workspace locked: %s\n", agent.WorkDir)
 
-	// 1. 初始化会话的 Context
-	// 在真实的场景中，这里会由动态 Prompt 组装器加载 AGENTS.md。目前先硬编码
+	// 1. Initialize the session context
+	// In a real setup, a dynamic prompt assembler would load AGENTS.md here. Hardcoded for now.
 	contextHistory := []schema.Message{
 		{
 			Role:    schema.RoleSystem,
@@ -49,114 +49,114 @@ func (agent *AgentEngine) Run(ctx context.Context, userPrompt string, repoter Re
 
 	turnCount := 0
 
-	// 2. The Main Loop: 心跳开始 （标准的 ReAct 循环） (ReAct = Reason + Action)
+	// 2. The Main Loop: heartbeat starts (standard ReAct loop) (ReAct = Reason + Action)
 	for {
 		turnCount++
 
-		// 获取当前挂载的所有工具定义
+		// Fetch every currently mounted tool definition
 		availableTools := agent.registry.GetAvailableTools()
 
-		// Phase 1: 思考阶段 (Thinking Phase) - 剥夺工具，强制规划
+		// Phase 1: Thinking Phase - strip tools and force planning
 		if agent.EnableThinking {
 			if repoter != nil {
-				// 触发 repoter：的思考
+				// Trigger the reporter: thinking
 				repoter.OnThinking(ctx)
 			}
 
-			// 核心机制：传入的 availableTools 为 nil!
-			// 大模型看不到任何 JSON Schema，被迫只能输出纯文本的思考过程
+			// Core mechanism: availableTools is passed as nil!
+			// The model sees no JSON Schema and is forced to output a plain-text thought process
 			thinkResp, err := agent.provider.Generate(ctx, contextHistory, nil)
 			if err != nil {
-				return fmt.Errorf("Thinking 阶段生成失败: %w", err)
+				return fmt.Errorf("thinking phase generation failed: %w", err)
 			}
 
-			// 如果模型输出了思考过程，我们将其作为 Assistant 消息追加到上下文中
+			// If the model produced a thought process, append it to the context as an assistant message
 			if thinkResp.Content != "" {
 				contextHistory = append(contextHistory, *thinkResp)
 			}
 		}
 
-		// Phase 2: 行动阶段 (Action Phase) - 恢复工具访问权，执行行动
-		// 此时的 contextHistory 中已经包含了上一阶段模型自己的 Thinking Trace.
-		// 模型会顺着自己的逻辑，结合恢复的 availableTools 发起精准的工具调用
+		// Phase 2: Action Phase - restore tool access and act
+		// contextHistory already contains the model's own thinking trace from the previous phase.
+		// The model follows its own logic and, with availableTools restored, issues precise tool calls
 		actionResp, err := agent.provider.Generate(ctx, contextHistory, availableTools)
 		if err != nil {
-			return fmt.Errorf("Action 阶段生成失败: %w", err)
+			return fmt.Errorf("action phase generation failed: %w", err)
 		}
 
 		contextHistory = append(contextHistory, *actionResp)
 
 		if actionResp.Content != "" && repoter != nil {
-			// 触发 Repoter：输出阶段性总结或最终回复
+			// Trigger the reporter: emit an intermediate summary or the final reply
 			repoter.OnMessage(ctx, actionResp.Content)
 		}
 
-		// 3. 退出条件判断
-		// 如果模型没有请求任何工具调用，说明它认为任务已经完成，跳出循环
+		// 3. Exit condition
+		// If the model requested no tool calls, it considers the task done, so leave the loop
 		if len(actionResp.ToolCalls) == 0 {
 			break
 		}
 
-		// 4. 执行行动 （Action） 与 获取观察结果 （Observation）
-		// 并行工具调用开始：从串行（Sequential）演进为并行（Parallel）
+		// 4. Act (Action) and collect observations (Observation)
+		// Parallel tool calls: evolved from sequential to parallel
 
-		// 1. 预分配一个固定长度的切片，用于安全地存放各个并发工具的执行结果（Observation）
-		// 长度与 Toolcalls 的数量完全一致
+		// 1. Preallocate a fixed-length slice to safely store each concurrent tool's observation
+		// Length matches the number of tool calls exactly
 		observationMsgs := make([]schema.Message, len(actionResp.ToolCalls))
 
-		// 2. 声明 WaitGroup 用于阻塞等待所有协程完成
+		// 2. WaitGroup blocks until every goroutine finishes
 		var wg sync.WaitGroup
 
-		// 3. 遍历模型请求的所有工具，为每一个工具单独 Fork 出一个 Goroutine
+		// 3. Walk every tool the model requested and fork one goroutine per tool
 		for i, toolCall := range actionResp.ToolCalls {
-			wg.Add(1) // 增加计数器
+			wg.Add(1) // increment the counter
 
-			// 开启协程。注意：一定要将索引 i 和 toolCall 作为参数传入匿名函数，防止闭包
+			// Start a goroutine. Pass index i and toolCall into the closure to avoid the loop-variable capture bug
 			go func(idx int, call schema.ToolCall) {
-				defer wg.Done() // 协程结束时计数器减一
+				defer wg.Done() // decrement the counter when the goroutine ends
 
 				if repoter != nil {
-					// 触发 Repoter：报告将在底层执行的工具
+					// Trigger the reporter: report the tool about to run underneath
 					repoter.OnToolCall(ctx, call.Name, string(call.Arguments))
 				}
 
-				// 调用底层 Registry 执行工具（物理操作）
+				// Call the underlying registry to execute the tool (physical operation)
 				result := agent.registry.Execute(ctx, call)
 
 				if repoter != nil {
-					// 为了防止大文件读取导致飞书消息过长被截断，我们仅汇报工具执行状态
-					// 注意：传递给打模型的 observationMsgs 依然是完整数据，给人类看的是简略版
+					// To keep Feishu from truncating messages after a large file read, we only report tool status.
+					// Note: observationMsgs sent to the model are still the full data; humans see the short version.
 				}
 				if result.IsError {
 					displayOutput := result.Output
 					if len(displayOutput) > 200 {
-						displayOutput = displayOutput[:200] + "...（已截断）"
+						displayOutput = displayOutput[:200] + "...(truncated)"
 					}
-					// 触发 Repoter：汇报工具物理执行的结果
+					// Trigger the reporter: report the physical tool result
 					repoter.OnToolResult(ctx, call.Name, displayOutput, result.IsError)
 				}
 
-				// 将执行结果封装为一条用户消息（RoleUser）
+				// Wrap the result as a user message (RoleUser)
 				obsMsg := schema.Message{
 					Role:       schema.RoleUser,
 					Content:    result.Output,
 					ToolCallID: call.ID,
 				}
 
-				// 【线程安全】：由于每个 Goroutine 操作的是与分配切片的不同索引，
-				// 这里不需要加锁（Mutex），性能极高！
+				// Thread safety: each goroutine writes a different index of the preallocated slice,
+				// so no mutex is required and this stays fast.
 				observationMsgs[idx] = obsMsg
-			}(i, toolCall) // 闭包传参
+			}(i, toolCall) // pass values into the closure
 		}
 
-		// 4. Join 阻塞等待：主循环刮挂起，直到所有的并发协程全部执行完毕
+		// 4. Join and block: the main loop waits until every concurrent goroutine has finished
 		wg.Wait()
-		log.Printf("[Engine] 所有并发工具执行完毕，开始聚合观察结果 (Observation)...")
+		log.Printf("[Engine] all concurrent tools finished, aggregating observations...")
 
-		// 5. 聚合装填：将并行的结果，按照原本的顺序，一次性追加到上下文时间线中
+		// 5. Aggregate: append the parallel results to the context timeline in the original order
 		contextHistory = append(contextHistory, observationMsgs...)
 
-		// 循环回到开头，模型将带着新一批的 Observation 继续它的下一轮思考...
+		// Loop back to the start. The model continues the next round of thinking with the new observations...
 	}
 
 	return nil

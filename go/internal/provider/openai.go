@@ -14,20 +14,20 @@ import (
 )
 
 type OpenAIProvider struct {
-	client openai.Client // 值类型，非指针
+	client openai.Client // value type, not a pointer
 	model  string
 }
 
-// NewDashscopeOpenAIProvider 构造函数：基于 OpenAI V3 SDK，指向 Dashscope 底座
+// NewDashscopeOpenAIProvider constructor: OpenAI V3 SDK pointed at a DashScope-compatible base
 func NewDashscopeOpenAIProvider(model string) *OpenAIProvider {
 	util.LoadDotEnv()
 
 	apiKey := os.Getenv("DEEPSEEK_API_KEY")
 	if apiKey == "" {
-		panic("请设置 DEEPSEEK_API_KEY 环境变量")
+		panic("please set the DEEPSEEK_API_KEY environment variable")
 	}
 
-	// 核心：将官方 SDK 的地址替换为目标的兼容HOST
+	// Core: replace the official SDK base URL with the target compatible host
 	apiHost := os.Getenv("DEEPSEEK_API_HOST")
 
 	return &OpenAIProvider{
@@ -42,7 +42,7 @@ func (provider *OpenAIProvider) Generate(
 	availableTools []schema.ToolDefinition) (*schema.Message, error) {
 	var openaiMessages []openai.ChatCompletionMessageParamUnion
 
-	// 1. 翻译上下文信息
+	// 1. Translate context messages
 	for _, msg := range messages {
 		switch msg.Role {
 		case schema.RoleSystem:
@@ -50,7 +50,7 @@ func (provider *OpenAIProvider) Generate(
 
 		case schema.RoleUser:
 			if msg.ToolCallID != "" {
-				// 注意： V3 参数顺序是 (content, toolCallID)
+				// Note: V3 argument order is (content, toolCallID)
 				openaiMessages = append(openaiMessages, openai.ToolMessage(msg.Content, msg.ToolCallID))
 			} else {
 				openaiMessages = append(openaiMessages, openai.UserMessage(msg.Content))
@@ -64,11 +64,11 @@ func (provider *OpenAIProvider) Generate(
 				}
 			}
 
-			// 【重要】如果历史包含 ToolCalls，必须原样返回，以维系大模型的逻辑链
+			// Important: if history contains ToolCalls, they must be echoed back to preserve the model's logic chain
 			if len(msg.ToolCalls) > 0 {
 				var toolCalls []openai.ChatCompletionMessageToolCallUnionParam
 				for _, tc := range msg.ToolCalls {
-					// OfFunction 对应 GetFunction()，字段类型严格要求为指针
+					// OfFunction corresponds to GetFunction(); field types must be pointers
 					toolCalls = append(toolCalls, openai.ChatCompletionMessageToolCallUnionParam{
 						OfFunction: &openai.ChatCompletionMessageFunctionToolCallParam{
 							ID:   tc.ID,
@@ -89,16 +89,16 @@ func (provider *OpenAIProvider) Generate(
 		}
 	}
 
-	// 2. 翻译工具定义 （v3 新 API 特性适配）
+	// 2. Translate tool definitions (v3 API adaptation)
 	var openaiTools []openai.ChatCompletionToolUnionParam
 	for _, toolDef := range availableTools {
 		var params shared.FunctionParameters
 
-		// 尝试直接断言，如果不成功则通过 JSON 往返序列化来保证类型匹配
+		// Try a direct assertion; if that fails, round-trip through JSON to match the type
 		if m, ok := toolDef.InputSchema.(map[string]interface{}); ok {
 			params = shared.FunctionParameters(m)
 		} else {
-			// fallback: JSON 往返序列化
+			// fallback: JSON round-trip
 			b, _ := json.Marshal(toolDef.InputSchema)
 			_ = json.Unmarshal(b, &params)
 		}
@@ -112,38 +112,38 @@ func (provider *OpenAIProvider) Generate(
 		))
 	}
 
-	// 3. 构建请求并发送
+	// 3. Build the request and send it
 	params := openai.ChatCompletionNewParams{
 		Model:    provider.model,
 		Messages: openaiMessages,
 	}
 
-	// 【慢思考机制支撑】仅当 availableTools 存在时才挂载 Tools
+	// Slow-thinking support: attach Tools only when availableTools is present
 	if len(openaiTools) > 0 {
 		params.Tools = openaiTools
 	}
 
 	response, err := provider.client.Chat.Completions.New(ctx, params)
 	if err != nil {
-		return nil, fmt.Errorf("OpenAI Provider API 请求失败: %w", err)
+		return nil, fmt.Errorf("OpenAI provider API request failed: %w", err)
 	}
 	if len(response.Choices) == 0 {
-		return nil, fmt.Errorf("API 返回了空的 Choices")
+		return nil, fmt.Errorf("API returned empty Choices")
 	}
 
-	// 4. 将 API Response 反向翻译为内部 schema.Message
+	// 4. Translate the API response back into an internal schema.Message
 	choice := response.Choices[0].Message
-		resultMessage := &schema.Message{
-			Role:    schema.RoleAssistant,
-			Content: choice.Content,
-		}
+	resultMessage := &schema.Message{
+		Role:    schema.RoleAssistant,
+		Content: choice.Content,
+	}
 
 	for _, toolCall := range choice.ToolCalls {
 		if toolCall.Type == "function" {
 			resultMessage.ToolCalls = append(resultMessage.ToolCalls, schema.ToolCall{
 				ID:        toolCall.ID,
 				Name:      toolCall.Function.Name,
-				Arguments: []byte(toolCall.Function.Arguments), // 提取 JSON 字符串字节
+				Arguments: []byte(toolCall.Function.Arguments), // extract the JSON string bytes
 			})
 		}
 	}

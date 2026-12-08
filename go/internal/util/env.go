@@ -6,7 +6,7 @@ import (
 	"github.com/joho/godotenv"
 )
 
-// LoadDotEnv 从当前目录或仓库根目录加载 .env；已存在的环境变量不会被覆盖。
+// LoadDotEnv loads .env from the current directory or the repo root. Existing environment variables are not overwritten.
 func LoadDotEnv() {
 	for _, p := range []string{".env", "go/.env"} {
 		if _, err := os.Stat(p); err == nil {

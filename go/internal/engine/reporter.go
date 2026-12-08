@@ -3,18 +3,18 @@ package engine
 
 import "context"
 
-// Reporter 定义了 Agent 引擎向外界输出信息的接口
-// 具体实现方式实现接口即可对接不同的输出端
+// Reporter is the interface the Agent engine uses to emit information outward.
+// Implement the interface to plug in a different output sink.
 type Reporter interface {
-	// OnThinking 当模型开始进行满思考（Reasoning）时调用
+	// OnThinking is called when the model starts slow thinking (Reasoning)
 	OnThinking(ctx context.Context)
 
-	// OnToolCall 当模型决定并行调用工具时调用
+	// OnToolCall is called when the model decides to call tools in parallel
 	OnToolCall(ctx context.Context, toolName string, args string)
 
-	// OnToolResult 当工具在底层执行完毕并返回结果时调用
+	// OnToolResult is called when a tool finishes executing underneath and returns a result
 	OnToolResult(ctx context.Context, toolName string, result string, isError bool)
 
-	// OnMessage 当模型宣告任务完成，向用户输出最终文本回答时调用
+	// OnMessage is called when the model declares the task done and emits the final text answer
 	OnMessage(ctx context.Context, content string)
 }

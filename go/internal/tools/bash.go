@@ -25,13 +25,13 @@ func (tool *BashTool) Name() string {
 func (tool *BashTool) Definition() schema.ToolDefinition {
 	return schema.ToolDefinition{
 		Name:        tool.Name(),
-		Description: "在当前工作区执行任意的 bash 命令。支持链式命令(如 &&)。返回标准输出(stdout)和标准错误(stderr)。",
+		Description: "Run an arbitrary bash command in the current workspace. Supports chained commands (such as &&). Returns stdout and stderr.",
 		InputSchema: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
 				"command": map[string]interface{}{
 					"type":        "string",
-					"description": "要执行的 bash 命令，例如: ls -la 或者 go test ./...",
+					"description": "The bash command to run, for example: ls -la or go test ./...",
 				},
 			},
 			"required": []string{"command"},
@@ -46,46 +46,46 @@ type bashArgs struct {
 func (tool *BashTool) Execute(ctx context.Context, args json.RawMessage) (string, error) {
 	var input bashArgs
 	if err := json.Unmarshal(args, &input); err != nil {
-		return "", fmt.Errorf("参数解析失败：%w", err)
+		return "", fmt.Errorf("failed to parse arguments: %w", err)
 	}
 
-	// 【harness 底线1】： Time Budgeting （时间预算与超时控制）
-	// 给予 bash 命令一个最大执行时间，防止大模型卡死进程（比如执行了 top 或持续坚挺的 web 服务）
+	// Harness floor 1: time budgeting (timeout control)
+	// Give bash a maximum runtime so the model cannot hang the process (for example by running top or a long-lived web server)
 	timeoutCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	// 在 macOS/Linux 下，我们通过将指令包裹在 `bash -c` 中执行，以支持环境变量、管道和逻辑与（&&）等复杂 Shell 语法
+	// On macOS/Linux, wrap the command in `bash -c` so environment variables, pipes, and logical AND (&&) work
 	cmd := exec.CommandContext(timeoutCtx, "bash", "-c", input.Command)
 
-	// 【harness 底线2】：绑定执行的工作区目录
-	// 确保命令默认在用户指定的 WorkDir 下执行，而不是引擎启动时的绝对路径
+	// Harness floor 2: bind execution to the workspace directory
+	// Commands run in the user-specified WorkDir, not the absolute path where the engine was started
 	cmd.Dir = tool.workDir
 
-	// 执行并捕获 CombinedOutput (合并 stdout 和 stderr)
+	// Run and capture CombinedOutput (stdout and stderr merged)
 	out, err := cmd.CombinedOutput()
 	outputStr := string(out)
 
-	// 如果命令执行超时，返回警告信息让模型知晓
+	// If the command times out, return a warning so the model knows
 	if timeoutCtx.Err() == context.DeadlineExceeded {
-		return outputStr + "\n[警告: 命令执行超时(30s)，已被系统强制终止。如果是启动常驻服务，请尝试将其转入后台。]", nil
+		return outputStr + "\n[Warning: command timed out (30s) and was killed by the system. If you are starting a long-running service, try moving it to the background.]", nil
 	}
 
-	// 【harness 底线3：错误原样回传（Self-Correction 自愈机制）
-	// 当 bash 报错时（err != nil），我们绝对不能返回 Go 的 error 阻断程序！
-	// 我们必须把 err 和 outputStr 拼接成字符串返回，利用大模型的自纠错能力自己分析报错！
+	// Harness floor 3: return errors as-is (self-correction)
+	// When bash fails (err != nil), we must NOT return a Go error and abort the program!
+	// Concatenate err and outputStr into a string so the model can analyze the failure and correct itself.
 	if err != nil {
-		return fmt.Sprintf("执行报错：%v\n输出:\n%s", err, outputStr), nil
+		return fmt.Sprintf("execution error: %v\noutput:\n%s", err, outputStr), nil
 	}
 
-	// 如果没有终端输出（比如仅仅执行了 mkdir）,给模型一个明确的执行成功的反馈
+	// If there is no terminal output (for example a bare mkdir), give the model a clear success signal
 	if outputStr == "" {
-		return "命令执行成功，无终端输出。", nil
+		return "command succeeded with no terminal output.", nil
 	}
 
-	// 【harness 底线4】：长度阶段保护（防止 OOM）
+	// Harness floor 4: output length truncation (OOM protection)
 	const maxLen = 8000
 	if len(outputStr) > maxLen {
-		return fmt.Sprintf("%s\n\n...[终端输出过长，已截断至前 %d 字节]。。。", outputStr[:maxLen], maxLen), nil
+		return fmt.Sprintf("%s\n\n...[terminal output too long, truncated to the first %d bytes]...", outputStr[:maxLen], maxLen), nil
 	}
 
 	return outputStr, nil

@@ -15,12 +15,12 @@ import (
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 )
 
-// FeishuBot 封装了飞书机器人的配置与核心业务流
+// FeishuBot wraps the Feishu bot configuration and the core business flow
 type FeishuBot struct {
 	client    *lark.Client
 	appID     string
 	appSecret string
-	engine    *engine.AgentEngine // 持有核心引擎引用
+	engine    *engine.AgentEngine // holds a reference to the core engine
 }
 
 func NewFeiishuBot(eng *engine.AgentEngine) *FeishuBot {
@@ -28,10 +28,10 @@ func NewFeiishuBot(eng *engine.AgentEngine) *FeishuBot {
 	appSecret := os.Getenv("FEISHU_APP_SECRET")
 
 	if appID == "" || appSecret == "" {
-		log.Fatal("请设置 FEISHU_APP_ID 和 FEISHU_APP_SECRET")
+		log.Fatal("please set FEISHU_APP_ID and FEISHU_APP_SECRET")
 	}
 
-	// 实例化飞书client
+	// Instantiate the Feishu client
 	client := lark.NewClient(appID, appSecret)
 	return &FeishuBot{
 		client:    client,
@@ -41,54 +41,54 @@ func NewFeiishuBot(eng *engine.AgentEngine) *FeishuBot {
 	}
 }
 
-// GetEventDispatcher 用于注册到 HTTP 服务器，处理来自飞书的 POST 事件
+// GetEventDispatcher is registered on the HTTP server to handle POST events from Feishu
 func (bot *FeishuBot) GetEventDispatcher() *dispatcher.EventDispatcher {
 	encryptKey := os.Getenv("FEISHU_ENCRYPT_KEY")
 	verifyToken := os.Getenv("FEISHU_VERIFY_TOKEN")
 
-	// 使用官方 SDK 构建调度器，监听 “接收消息“ 事件
+	// Build the dispatcher with the official SDK and listen for the "receive message" event
 	handler := dispatcher.NewEventDispatcher(verifyToken, encryptKey).
 		OnP2MessageReceiveV1(func(ctx context.Context, event *larkim.P2MessageReceiveV1) error {
-			// 由于飞书消息体是 JSON，我们需要粗略地提取其中的文本内容
-			// 这里简单处理：去掉开头结尾的特殊转义字符和引用的机器人名字
+			// Feishu message bodies are JSON, so we roughly extract the text content.
+			// Simple handling: strip the wrapping escapes and the quoted bot name.
 			contentStr := *event.Event.Message.Content
 			contentStr = strings.TrimPrefix(contentStr, `{"text":"`)
 			contentStr = strings.TrimSuffix(contentStr, `"}`)
 
 			chatId := *event.Event.Message.ChatId
-			log.Printf("[Feishu] 收到会话 %s 消息: %s\n", chatId, contentStr)
+			log.Printf("[Feishu] received message in chat %s: %s\n", chatId, contentStr)
 
-			// 消息不阻塞 HTTP 回调
-			// 为每个请求开启一个独立的 Goroutine 跑 Agent 任务
+			// Do not block the HTTP callback.
+			// Start an independent goroutine per request to run the Agent task.
 			go bot.handleAgentRun(chatId, contentStr)
 
 			return nil
 		}).
 		OnP2MessageReadV1(func(ctx context.Context, event *larkim.P2MessageReadV1) error {
-			// 消息已读事件，忽略
+			// Message-read event, ignore
 			return nil
 		})
 
 	return handler
 }
 
-// handleAgentRun 真实连接飞书与底层 Engine
+// handleAgentRun connects Feishu to the underlying Engine
 func (bot *FeishuBot) handleAgentRun(chatId string, prompt string) {
-	// 实例化一个 Repoter
+	// Instantiate a reporter
 	repoter := &FeishuReporter{
 		client: bot.client,
 		chatId: chatId,
 	}
 
-	// 启动引擎
+	// Start the engine
 	err := bot.engine.Run(context.Background(), prompt, repoter)
 	if err != nil {
-		repoter.sendMsg(fmt.Sprintf("❌ Agent 运行崩溃：%v", err))
+		repoter.sendMsg(fmt.Sprintf("❌ Agent crashed: %v", err))
 	}
 }
 
 // ==========================================
-// FeishuReporter: 将引擎的输出格式化后发给飞书
+// FeishuReporter: formats engine output and sends it to Feishu
 // ==========================================
 type FeishuReporter struct {
 	client *lark.Client
@@ -114,26 +114,26 @@ func (repoter *FeishuReporter) sendMsg(text string) {
 }
 
 func (r *FeishuReporter) OnThinking(ctx context.Context) {
-	r.sendMsg("🤔 模型正在慢思考 (Thinking)...")
+	r.sendMsg("🤔 Model is thinking slowly (Thinking)...")
 }
 
 func (r *FeishuReporter) OnToolCall(ctx context.Context, toolName string, args string) {
-	r.sendMsg(fmt.Sprintf("🛠️ **正在执行工具**：`%s`\n参数：`%s`", toolName, args))
+	r.sendMsg(fmt.Sprintf("🛠️ **Running tool**: `%s`\nArgs: `%s`", toolName, args))
 }
 
 func (r *FeishuReporter) OnToolResult(ctx context.Context, toolName string, result string, isError bool) {
 	if isError {
-		r.sendMsg(fmt.Sprintf("⚠️ **执行报错** (%s)：\n%s", toolName, result))
+		r.sendMsg(fmt.Sprintf("⚠️ **Execution error** (%s):\n%s", toolName, result))
 	} else {
-		// 成功时仅汇报成功，不刷全量日志
-		r.sendMsg(fmt.Sprintf("✅ **执行成功** (%s)", toolName))
+		// On success, report success only and do not dump the full log
+		r.sendMsg(fmt.Sprintf("✅ **Succeeded** (%s)", toolName))
 	}
 }
 
 func (r *FeishuReporter) OnMessage(ctx context.Context, content string) {
-	// 将模型最终的纯文本回答发给用户
+	// Send the model's final plain-text answer to the user
 	r.sendMsg(content)
 }
 
-// 编译时类型检查：确保 FeishuReporter 实现了 Reporter 接口
+// Compile-time check: FeishuReporter implements the Reporter interface
 var _ engine.Reporter = (*FeishuReporter)(nil)
