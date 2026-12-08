@@ -13,7 +13,6 @@ import com.egjaedong.tinyclaw.schema.Message;
 import com.egjaedong.tinyclaw.schema.Role;
 import com.egjaedong.tinyclaw.schema.ToolCall;
 import com.egjaedong.tinyclaw.schema.ToolDefinition;
-import com.egjaedong.tinyclaw.schema.ToolResult;
 import com.egjaedong.tinyclaw.tools.Registry;
 
 import lombok.AllArgsConstructor;
