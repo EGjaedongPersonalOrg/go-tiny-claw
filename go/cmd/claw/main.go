@@ -2,16 +2,17 @@
 package main
 
 import (
+	"context"
 	"log"
-	"net/http"
+	// "net/http"
 	"os"
 
 	"github.com/EGjaedong/go-tiny-claw/internal/engine"
-	"github.com/EGjaedong/go-tiny-claw/internal/feishu"
+	// "github.com/EGjaedong/go-tiny-claw/internal/feishu"
 	"github.com/EGjaedong/go-tiny-claw/internal/provider"
 	"github.com/EGjaedong/go-tiny-claw/internal/tools"
 	"github.com/EGjaedong/go-tiny-claw/internal/util"
-	"github.com/larksuite/oapi-sdk-go/v3/core/httpserverext"
+	// "github.com/larksuite/oapi-sdk-go/v3/core/httpserverext"
 )
 
 func main() {
@@ -44,15 +45,22 @@ func main() {
 	// carry reasoning_content, the next request that includes tools returns 400 immediately.
 	// Once Middleware is in place, change this so the model can see tools while thinking, but execution is intercepted.
 	eng := engine.NewAgentEngine(llmProvider, registry, workDir, false)
+	reporter := engine.NewTerminalReporter()
 
-	bot := feishu.NewFeiishuBot(eng)
-	handler := httpserverext.NewEventHandlerFunc(bot.GetEventDispatcher())
+	prompt := `
+	Create a ping.go in the current directory that provides a simple HTTP ping endpoint. After you finish writing it, commit the code with git.
+	`
 
-	http.HandleFunc("/webhook/event", handler)
+	err := eng.Run(context.Background(), prompt, reporter)
 
-	port := ":48080"
-	log.Printf("🚀 go-tiny-claw Feishu server started, listening on port %s\n", port)
-	err := http.ListenAndServe(port, nil)
+	// bot := feishu.NewFeiishuBot(eng)
+	// handler := httpserverext.NewEventHandlerFunc(bot.GetEventDispatcher())
+
+	// http.HandleFunc("/webhook/event", handler)
+
+	// port := ":48080"
+	// log.Printf("🚀 go-tiny-claw Feishu server started, listening on port %s\n", port)
+	// err := http.ListenAndServe(port, nil)
 
 	if err != nil {
 		log.Fatalf("server failed to start: %v", err)
