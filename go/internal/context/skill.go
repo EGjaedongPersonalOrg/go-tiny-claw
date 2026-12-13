@@ -60,17 +60,18 @@ func (skillLoader *SkillLoader) LoadAll() string {
 		}
 		// Only hanle filed named SKILL.md or skill.md
 		if !dirEntry.IsDir() && (dirEntry.Name() == "SKILL.md" || dirEntry.Name() == "skill.md") {
-			content, err := os.ReadFile(path)
-			if err != nil {
-				skill := parseSkillMD(string(content))
-
-				// Inject parsed skill into context
-				fmt.Fprintf(&skillsBuilder, "### Skill name: %s\n", skill.Name)
-				fmt.Fprintf(&skillsBuilder, "**Triger condition %s\n\n", skill.Description)
-				fmt.Fprintf(&skillsBuilder, "**Execution guide**:\n")
-				skillsBuilder.WriteString(skill.Body)
-				fmt.Fprintf(&skillsBuilder, "\n\n---\n")
+			content, readErr := os.ReadFile(path)
+			if readErr != nil {
+				return nil
 			}
+			skill := parseSkillMD(string(content))
+
+			// Inject parsed skill into context
+			fmt.Fprintf(&skillsBuilder, "### Skill name: %s\n", skill.Name)
+			fmt.Fprintf(&skillsBuilder, "**Triger condition %s\n\n", skill.Description)
+			fmt.Fprintf(&skillsBuilder, "**Execution guide**:\n")
+			skillsBuilder.WriteString(skill.Body)
+			fmt.Fprintf(&skillsBuilder, "\n\n---\n")
 		}
 		return nil
 	})
