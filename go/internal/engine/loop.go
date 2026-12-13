@@ -9,6 +9,7 @@ import (
 	"github.com/EGjaedong/go-tiny-claw/internal/provider"
 	"github.com/EGjaedong/go-tiny-claw/internal/schema"
 	"github.com/EGjaedong/go-tiny-claw/internal/tools"
+	ctxpkg "github.com/EGjaedong/go-tiny-claw/internal/context"
 )
 
 // AgentEngine is the core driver of this tiny OS
@@ -19,6 +20,7 @@ type AgentEngine struct {
 	// WorkDir (workspace): following the OpenClaw idea, an Agent must have a clear physical boundary
 	WorkDir        string
 	EnableThinking bool
+	composer *ctxpkg.PromptComposer
 }
 
 func NewAgentEngine(provider provider.LLMProvider, registry tools.Registry, workDir string, enableThinking bool) *AgentEngine {
@@ -27,6 +29,7 @@ func NewAgentEngine(provider provider.LLMProvider, registry tools.Registry, work
 		registry:       registry,
 		WorkDir:        workDir,
 		EnableThinking: enableThinking,
+		composer: ctxpkg.NewPromptComposer(workDir),
 	}
 }
 
@@ -35,16 +38,11 @@ func (agent *AgentEngine) Run(ctx context.Context, userPrompt string, repoter Re
 	log.Printf("[Engine] engine started, workspace locked: %s\n", agent.WorkDir)
 
 	// 1. Initialize the session context
-	// In a real setup, a dynamic prompt assembler would load AGENTS.md here. Hardcoded for now.
+	// Dinamically assemble System prompt.
+	systemMsg := agent.composer.Build()
 	contextHistory := []schema.Message{
-		{
-			Role:    schema.RoleSystem,
-			Content: "You are go-tiny-claw, an export coding assistant. You have full access to tools in the workspace.",
-		},
-		{
-			Role:    schema.RoleUser,
-			Content: userPrompt,
-		},
+		systemMsg, // Inject dynamically assemble core, AGENTS.md and Skills
+		{Role: schema.RoleUser, Content: userPrompt},
 	}
 
 	turnCount := 0
