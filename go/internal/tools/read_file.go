@@ -12,7 +12,7 @@ import (
 )
 
 // ReadFileTool reads the contents of a local file.
-// The workspace comes from ctx at execution time, so the same tool can serve every session.
+// The workspace comes from ctx at execution time and is the process workDir.
 type ReadFileTool struct{}
 
 func NewReadFileTool() *ReadFileTool {

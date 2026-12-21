@@ -12,7 +12,6 @@ import (
 // It is responsible for maintaining the complete history of that interaction.
 type Session struct {
 	ID        string
-	WorkDir   string // The physical workspace buond to this session
 	CreateAt  time.Time
 	UpdatedAt time.Time
 
@@ -21,10 +20,9 @@ type Session struct {
 	mu      sync.RWMutex // Read-Write lock to prevent Data Race when concurrent reading and writing to the history
 }
 
-func NewSession(id string, workDir string) *Session {
+func NewSession(id string) *Session {
 	return &Session{
 		ID:        id,
-		WorkDir:   workDir,
 		CreateAt:  time.Now(),
 		UpdatedAt: time.Now(),
 		history:   make([]schema.Message, 0),
@@ -84,14 +82,14 @@ var GlobeSessionManager = &SessionManager{
 	sessions: make(map[string]*Session),
 }
 
-func (sessionManager *SessionManager) GetOrCreateSession(id string, workDir string) *Session {
+func (sessionManager *SessionManager) GetOrCreateSession(id string) *Session {
 	sessionManager.mu.Lock()
 	defer sessionManager.mu.Unlock()
 
 	if session, exists := sessionManager.sessions[id]; exists {
 		return session
 	}
-	session := NewSession(id, workDir)
+	session := NewSession(id)
 	sessionManager.sessions[id] = session
 	return session
 }

@@ -31,7 +31,7 @@ func main() {
 	}
 
 	// Use the current working directory as the WorkDir physical boundary
-	// workDir, _ := os.Getwd()
+	workDir, _ := os.Getwd()
 
 	// 1. Initialize a real Provider
 	// Try swapping providers; currently only OpenAI-compatible and Anthropic are available
@@ -41,7 +41,7 @@ func main() {
 	registry := tools.NewRegistry()
 	registry.Register(tools.NewReadFileTool())
 
-	eng := engine.NewAgentEngine(llmProvider, registry, false)
+	eng := engine.NewAgentEngine(llmProvider, registry, workDir, false)
 	reporter := engine.NewTerminalReporter()
 	
 	var wg sync.WaitGroup
@@ -49,7 +49,7 @@ func main() {
 	wg.Add(1)
 	go func ()  {
 		defer wg.Done()
-		sessionA := engpkg.GlobeSessionManager.GetOrCreateSession("chat_front_001", "/tmp/project_front")
+		sessionA := engpkg.GlobeSessionManager.GetOrCreateSession("chat_front_001")
 
 		log.Println("\n>>> 🙋‍♂️ [Session A / Turn 1]: Help me check what secrets are recorded in README.md?")
 		sessionA.Append(schema.Message{Role: schema.RoleUser, Content: "Help me check what secrets are recorded in README.md?"})
@@ -71,7 +71,7 @@ func main() {
 	go func() {
 		defer wg.Done()
 		time.Sleep(1*time.Second)
-		sessionB := engpkg.GlobeSessionManager.GetOrCreateSession("chat_back_002", "/tmp/project_back")
+		sessionB := engpkg.GlobeSessionManager.GetOrCreateSession("chat_back_002")
 
 		log.Println("\n>>> 🙋‍♂️ [Session B]: Can you see a secret key that someone else retrieved?")
 		sessionB.Append(schema.Message{Role: schema.RoleUser, Content: "Can you see a secret key that someone else retrieved?"})

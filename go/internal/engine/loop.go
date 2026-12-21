@@ -16,23 +16,27 @@ import (
 type AgentEngine struct {
 	provider provider.LLMProvider
 	registry tools.Registry
+
+	// WorkDir is the process workspace. Every session in this process shares it.
+	WorkDir        string
 	EnableThinking bool
 }
 
-func NewAgentEngine(provider provider.LLMProvider, registry tools.Registry, enableThinking bool) *AgentEngine {
+func NewAgentEngine(provider provider.LLMProvider, registry tools.Registry, workDir string, enableThinking bool) *AgentEngine {
 	return &AgentEngine{
 		provider:       provider,
 		registry:       registry,
+		WorkDir:        workDir,
 		EnableThinking: enableThinking,
 	}
 }
 
 // Run starts the Agent lifecycle
 func (agent *AgentEngine) Run(ctx context.Context, session *Session, repoter Reporter) error {
-	log.Printf("[Engine] engine started, workspace locked: %s\n", session.WorkDir)
+	log.Printf("[Engine] engine started, workspace locked: %s\n", agent.WorkDir)
 
-	// 1. Dynamically assemble the latest System Prompt based on the workspace of the current session
-	composer := ctxpkg.NewPromptComposer(session.WorkDir)
+	// 1. Dynamically assemble the latest System Prompt based on the process workspace
+	composer := ctxpkg.NewPromptComposer(agent.WorkDir)
 	systemMessage := composer.Build()
 
 	// 2. The Main Loop: heartbeat starts (standard ReAct loop) (ReAct = Reason + Action)
@@ -103,8 +107,8 @@ func (agent *AgentEngine) Run(ctx context.Context, session *Session, repoter Rep
 		// 2. WaitGroup blocks until every goroutine finishes
 		var wg sync.WaitGroup
 
-		// Bind this session's workspace onto ctx so every tool reads and writes inside it.
-		toolCtx := tools.WithWorkDir(ctx, session.WorkDir)
+		// Bind the process workspace onto ctx so every tool reads and writes inside it.
+		toolCtx := tools.WithWorkDir(ctx, agent.WorkDir)
 
 		// 3. Walk every tool the model requested and fork one goroutine per tool
 		for i, toolCall := range actionResp.ToolCalls {

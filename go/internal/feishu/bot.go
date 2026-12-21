@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/EGjaedong/go-tiny-claw/internal/engine"
+	"github.com/EGjaedong/go-tiny-claw/internal/schema"
 	lark "github.com/larksuite/oapi-sdk-go/v3"
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
@@ -80,8 +81,11 @@ func (bot *FeishuBot) handleAgentRun(chatId string, prompt string) {
 		chatId: chatId,
 	}
 
-	// Start the engine
-	err := bot.engine.Run(context.Background(), prompt, repoter)
+	// Reuse one session per Feishu chat so conversation history stays isolated.
+	session := engine.GlobeSessionManager.GetOrCreateSession(chatId)
+	session.Append(schema.Message{Role: schema.RoleUser, Content: prompt})
+
+	err := bot.engine.Run(context.Background(), session, repoter)
 	if err != nil {
 		repoter.sendMsg(fmt.Sprintf("❌ Agent crashed: %v", err))
 	}
