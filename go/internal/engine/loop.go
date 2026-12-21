@@ -16,40 +16,34 @@ import (
 type AgentEngine struct {
 	provider provider.LLMProvider
 	registry tools.Registry
-
-	// WorkDir (workspace): following the OpenClaw idea, an Agent must have a clear physical boundary
-	WorkDir        string
 	EnableThinking bool
-	composer *ctxpkg.PromptComposer
 }
 
-func NewAgentEngine(provider provider.LLMProvider, registry tools.Registry, workDir string, enableThinking bool) *AgentEngine {
+func NewAgentEngine(provider provider.LLMProvider, registry tools.Registry, enableThinking bool) *AgentEngine {
 	return &AgentEngine{
 		provider:       provider,
 		registry:       registry,
-		WorkDir:        workDir,
 		EnableThinking: enableThinking,
-		composer: ctxpkg.NewPromptComposer(workDir),
 	}
 }
 
 // Run starts the Agent lifecycle
-func (agent *AgentEngine) Run(ctx context.Context, userPrompt string, repoter Reporter) error {
-	log.Printf("[Engine] engine started, workspace locked: %s\n", agent.WorkDir)
+func (agent *AgentEngine) Run(ctx context.Context, session *Session, repoter Reporter) error {
+	log.Printf("[Engine] engine started, workspace locked: %s\n", session.WorkDir)
 
-	// 1. Initialize the session context
-	// Dinamically assemble System prompt.
-	systemMsg := agent.composer.Build()
-	contextHistory := []schema.Message{
-		systemMsg, // Inject dynamically assemble core, AGENTS.md and Skills
-		{Role: schema.RoleUser, Content: userPrompt},
-	}
-
-	turnCount := 0
+	// 1. Dynamically assemble the latest System Prompt based on the workspace of the current session
+	composer := ctxpkg.NewPromptComposer(session.WorkDir)
+	systemMessage := composer.Build()
 
 	// 2. The Main Loop: heartbeat starts (standard ReAct loop) (ReAct = Reason + Action)
 	for {
-		turnCount++
+		// [Context assembly]: System Prompt + the latest 6 messages retrieved as Working Memory
+		// In real-world business scenarios, tool outputs can be quite lengthy, so a short-term working memroy of 6-10 entries is usually sufficient to maintain coherent conversations.
+		workingMemory := session.GetWorkingMemroy(6)
+
+		var contextHistory []schema.Message
+		contextHistory = append(contextHistory, systemMessage)
+		contextHistory = append(contextHistory, workingMemory...)
 
 		// Fetch every currently mounted tool definition
 		availableTools := agent.registry.GetAvailableTools()
@@ -70,6 +64,8 @@ func (agent *AgentEngine) Run(ctx context.Context, userPrompt string, repoter Re
 
 			// If the model produced a thought process, append it to the context as an assistant message
 			if thinkResp.Content != "" {
+				// Store thinking response in session
+				session.Append(*thinkResp)
 				contextHistory = append(contextHistory, *thinkResp)
 			}
 		}
@@ -82,6 +78,8 @@ func (agent *AgentEngine) Run(ctx context.Context, userPrompt string, repoter Re
 			return fmt.Errorf("action phase generation failed: %w", err)
 		}
 
+		// Store LLM action response in session
+		session.Append(*actionResp)
 		contextHistory = append(contextHistory, *actionResp)
 
 		if actionResp.Content != "" && repoter != nil {
@@ -105,6 +103,9 @@ func (agent *AgentEngine) Run(ctx context.Context, userPrompt string, repoter Re
 		// 2. WaitGroup blocks until every goroutine finishes
 		var wg sync.WaitGroup
 
+		// Bind this session's workspace onto ctx so every tool reads and writes inside it.
+		toolCtx := tools.WithWorkDir(ctx, session.WorkDir)
+
 		// 3. Walk every tool the model requested and fork one goroutine per tool
 		for i, toolCall := range actionResp.ToolCalls {
 			wg.Add(1) // increment the counter
@@ -119,7 +120,7 @@ func (agent *AgentEngine) Run(ctx context.Context, userPrompt string, repoter Re
 				}
 
 				// Call the underlying registry to execute the tool (physical operation)
-				result := agent.registry.Execute(ctx, call)
+				result := agent.registry.Execute(toolCtx, call)
 
 				if repoter != nil {
 					// To keep Feishu from truncating messages after a large file read, we only report tool status.
@@ -152,7 +153,7 @@ func (agent *AgentEngine) Run(ctx context.Context, userPrompt string, repoter Re
 		log.Printf("[Engine] all concurrent tools finished, aggregating observations...")
 
 		// 5. Aggregate: append the parallel results to the context timeline in the original order
-		contextHistory = append(contextHistory, observationMsgs...)
+		session.Append(observationMsgs...)
 
 		// Loop back to the start. The model continues the next round of thinking with the new observations...
 	}

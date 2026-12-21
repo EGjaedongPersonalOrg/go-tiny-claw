@@ -10,12 +10,10 @@ import (
 	"github.com/EGjaedong/go-tiny-claw/internal/schema"
 )
 
-type BashTool struct {
-	workDir string
-}
+type BashTool struct{}
 
-func NewBashTool(workDir string) *BashTool {
-	return &BashTool{workDir: workDir}
+func NewBashTool() *BashTool {
+	return &BashTool{}
 }
 
 func (tool *BashTool) Name() string {
@@ -57,9 +55,14 @@ func (tool *BashTool) Execute(ctx context.Context, args json.RawMessage) (string
 	// On macOS/Linux, wrap the command in `bash -c` so environment variables, pipes, and logical AND (&&) work
 	cmd := exec.CommandContext(timeoutCtx, "bash", "-c", input.Command)
 
-	// Harness floor 2: bind execution to the workspace directory
-	// Commands run in the user-specified WorkDir, not the absolute path where the engine was started
-	cmd.Dir = tool.workDir
+	workDir, err := WorkDirFrom(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	// Harness floor 2: bind execution to the current session workspace
+	// Commands run in the session WorkDir, not the absolute path where the engine was started
+	cmd.Dir = workDir
 
 	// Run and capture CombinedOutput (stdout and stderr merged)
 	out, err := cmd.CombinedOutput()

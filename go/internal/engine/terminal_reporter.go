@@ -43,5 +43,5 @@ func (reporter *TerminalReporter) OnMessage(ctx context.Context, content string)
 	if content == "" {
 		return
 	}
-	fmt.Printf("\n🤖 Agent reply:\n$s\n\n", content)
+	fmt.Printf("\n🤖 Agent reply:\n%s\n\n", content)
 }

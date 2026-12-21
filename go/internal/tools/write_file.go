@@ -10,12 +10,10 @@ import (
 	"github.com/EGjaedong/go-tiny-claw/internal/schema"
 )
 
-type WriteFileTool struct {
-	workDir string // workspace
-}
+type WriteFileTool struct{}
 
-func NewWriteFileTool(workDir string) *WriteFileTool {
-	return &WriteFileTool{workDir: workDir}
+func NewWriteFileTool() *WriteFileTool {
+	return &WriteFileTool{}
 }
 
 func (tool *WriteFileTool) Name() string {
@@ -54,8 +52,13 @@ func (tool *WriteFileTool) Execute(ctx context.Context, args json.RawMessage) (s
 		return "", fmt.Errorf("failed to parse arguments: %w", err)
 	}
 
-	// Safety boundary: stay under WorkDir so the model cannot modify system files
-	fullPath := filepath.Join(tool.workDir, input.Path)
+	workDir, err := WorkDirFrom(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	// Safety boundary: stay under the session workspace so the model cannot modify system files
+	fullPath := filepath.Join(workDir, input.Path)
 
 	// Create missing parent directories
 	if err := os.MkdirAll(filepath.Dir(fullPath), 0755); err != nil {
@@ -63,7 +66,7 @@ func (tool *WriteFileTool) Execute(ctx context.Context, args json.RawMessage) (s
 	}
 
 	// Write the file contents with mode 0644
-	err := os.WriteFile(fullPath, []byte(input.Content), 0644)
+	err = os.WriteFile(fullPath, []byte(input.Content), 0644)
 	if err != nil {
 		return "", fmt.Errorf("failed to write file: %w", err)
 	}

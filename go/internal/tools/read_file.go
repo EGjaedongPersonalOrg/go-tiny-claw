@@ -11,14 +11,12 @@ import (
 	"github.com/EGjaedong/go-tiny-claw/internal/schema"
 )
 
-// ReadFileTool reads the contents of a local file
-type ReadFileTool struct {
-	// Inject the engine's WorkDir so the tool can only operate in this directory and its subdirectories
-	workDir string
-}
+// ReadFileTool reads the contents of a local file.
+// The workspace comes from ctx at execution time, so the same tool can serve every session.
+type ReadFileTool struct{}
 
-func NewReadFileTool(workDir string) *ReadFileTool {
-	return &ReadFileTool{workDir: workDir}
+func NewReadFileTool() *ReadFileTool {
+	return &ReadFileTool{}
 }
 
 func (t *ReadFileTool) Name() string {
@@ -57,8 +55,13 @@ func (t *ReadFileTool) Execute(ctx context.Context, args json.RawMessage) (strin
 		return "", fmt.Errorf("failed to parse arguments: %w", err)
 	}
 
+	workDir, err := WorkDirFrom(ctx)
+	if err != nil {
+		return "", err
+	}
+
 	// 2. Join the absolute path (production code must guard against path traversal such as ../../etc/passwd)
-	fullPath := filepath.Join(t.workDir, input.Path)
+	fullPath := filepath.Join(workDir, input.Path)
 
 	// 3. Perform the physical IO
 	file, err := os.Open(fullPath)

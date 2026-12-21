@@ -4,15 +4,22 @@ package main
 import (
 	"context"
 	"log"
+	"sync"
+	"time"
+
 	// "net/http"
 	"os"
 
 	"github.com/EGjaedong/go-tiny-claw/internal/engine"
+	"github.com/EGjaedong/go-tiny-claw/internal/schema"
+
 	// "github.com/EGjaedong/go-tiny-claw/internal/feishu"
 	"github.com/EGjaedong/go-tiny-claw/internal/provider"
 	"github.com/EGjaedong/go-tiny-claw/internal/tools"
 	"github.com/EGjaedong/go-tiny-claw/internal/util"
+
 	// "github.com/larksuite/oapi-sdk-go/v3/core/httpserverext"
+	engpkg "github.com/EGjaedong/go-tiny-claw/internal/engine"
 )
 
 func main() {
@@ -24,45 +31,52 @@ func main() {
 	}
 
 	// Use the current working directory as the WorkDir physical boundary
-	workDir, _ := os.Getwd()
+	// workDir, _ := os.Getwd()
 
 	// 1. Initialize a real Provider
 	// Try swapping providers; currently only OpenAI-compatible and Anthropic are available
 	llmProvider := provider.NewDashscopeOpenAIProvider("deepseek-flash")
 	// llmProvider := provider.NewDashscopeClaudeProvider("qwen3.8-max")
 
-	// 2. Register the tool set
 	registry := tools.NewRegistry()
-	registry.Register(tools.NewReadFileTool(workDir))
-	registry.Register(tools.NewWriteFileTool(workDir))
-	registry.Register(tools.NewBashTool(workDir))
-	registry.Register(tools.NewEditFileTool(workDir))
+	registry.Register(tools.NewReadFileTool())
 
-	// 3. Thinking phase is forced off for now.
-	// Phase 1 passes a nil tool list, so the model cannot see the legal tools, yet it still writes a plan first.
-	// Once that plan enters the Phase 2 context, the model follows it and often never actually calls tools.
-	// DeepSeek thinking mode is on by default. If this assistant message has no tool_calls and does not
-	// carry reasoning_content, the next request that includes tools returns 400 immediately.
-	// Once Middleware is in place, change this so the model can see tools while thinking, but execution is intercepted.
-	eng := engine.NewAgentEngine(llmProvider, registry, workDir, false)
+	eng := engine.NewAgentEngine(llmProvider, registry, false)
 	reporter := engine.NewTerminalReporter()
+	
+	var wg sync.WaitGroup
 
-	prompt := `
-	Create a ping.go in the current directory that provides a simple HTTP ping endpoint. After you finish writing it, commit the code with git.
-	`
+	wg.Add(1)
+	go func ()  {
+		defer wg.Done()
+		sessionA := engpkg.GlobeSessionManager.GetOrCreateSession("chat_front_001", "/tmp/project_front")
 
-	err := eng.Run(context.Background(), prompt, reporter)
+		log.Println("\n>>> 🙋‍♂️ [Session A / Turn 1]: Help me check what secrets are recorded in README.md?")
+		sessionA.Append(schema.Message{Role: schema.RoleUser, Content: "Help me check what secrets are recorded in README.md?"})
+		_ = eng.Run(context.Background(), sessionA, reporter)
 
-	// bot := feishu.NewFeiishuBot(eng)
-	// handler := httpserverext.NewEventHandlerFunc(bot.GetEventDispatcher())
+		// Deliberately generate a large number of "filler" conversations to flush out memory (assuming Working Memory Limit = 6)
+		for i := 0; i < 6; i++ {
+			sessionA.Append(schema.Message{Role: schema.RoleUser, Content: "This is just a placeholder for casual chat."})
+			sessionA.Append(schema.Message{Role: schema.RoleAssistant, Content: "Okay, received your casual message."})
+		}
 
-	// http.HandleFunc("/webhook/event", handler)
+		// 回合 2：验证记忆截断 (此时第一轮的密钥已经被挤出 Working Memory 了！)
+		log.Println("\n>>> 🙋‍♂️ [Session A / Turn 2]: Please tell me directly what the key you found in the first round was.")
+		sessionA.Append(schema.Message{Role: schema.RoleUser, Content: "Please tell me directly what the key you found in the first round was. Do not call any tools!"})
+		_ = eng.Run(context.Background(), sessionA, reporter)
+	}()
 
-	// port := ":48080"
-	// log.Printf("🚀 go-tiny-claw Feishu server started, listening on port %s\n", port)
-	// err := http.ListenAndServe(port, nil)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		time.Sleep(1*time.Second)
+		sessionB := engpkg.GlobeSessionManager.GetOrCreateSession("chat_back_002", "/tmp/project_back")
 
-	if err != nil {
-		log.Fatalf("server failed to start: %v", err)
-	}
+		log.Println("\n>>> 🙋‍♂️ [Session B]: Can you see a secret key that someone else retrieved?")
+		sessionB.Append(schema.Message{Role: schema.RoleUser, Content: "Can you see a secret key that someone else retrieved?"})
+		_ = eng.Run(context.Background(), sessionB, reporter)
+	}()
+
+	wg.Wait()
 }

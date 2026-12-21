@@ -11,12 +11,10 @@ import (
 	"github.com/EGjaedong/go-tiny-claw/internal/schema"
 )
 
-type EditFileTool struct {
-	workDir string
-}
+type EditFileTool struct{}
 
-func NewEditFileTool(workDir string) *EditFileTool {
-	return &EditFileTool{workDir: workDir}
+func NewEditFileTool() *EditFileTool {
+	return &EditFileTool{}
 }
 
 func (tool *EditFileTool) Name() string {
@@ -147,7 +145,12 @@ func (tool *EditFileTool) Execute(ctx context.Context, args json.RawMessage) (st
 		return "", fmt.Errorf("failed to parse arguments: %w", err)
 	}
 
-	fullPath := filepath.Join(tool.workDir, input.Path)
+	workDir, err := WorkDirFrom(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	fullPath := filepath.Join(workDir, input.Path)
 
 	// 1. Read the original file contents
 	contentBytes, err := os.ReadFile(fullPath)
